@@ -1,0 +1,12 @@
+{
+  "name": "one-time-link",
+  "description": "Share a password, note or file through a link that opens once",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.2" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-timeout=20000"
+  }
+}

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One-time link</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-state="open">
+  <main>
+    <noscript><p>Turn on JavaScript to use this page. Everything is encrypted in your browser, which needs it.</p></noscript>
+
+    <form id="create">
+      <h1 tabindex="-1">Share a secret that deletes itself</h1>
+      <p>It is encrypted here in your browser, opens one time, and is then gone.</p>
+
+      <div class="composer">
+        <label for="text" class="unseen">Password, note or any text</label>
+        <!-- spellcheck off: some browsers send typed text to a cloud spellchecker -->
+        <textarea id="text" rows="5" placeholder="Type or paste a password, a note, anything" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <ul id="files" class="files" aria-label="Files to send"></ul>
+        <div class="tools">
+          <input id="pick" class="unseen" type="file" multiple>
+          <label for="pick" class="button quiet">Add files</label>
+          <span id="room">or drop them anywhere, up to 25 MB</span>
+        </div>
+      </div>
+
+      <div class="bar">
+        <fieldset>
+          <legend>If nobody opens it, delete after</legend>
+          <div class="choice">
+            <label><input type="radio" name="ttl" value="3600">1 hour</label>
+            <label><input type="radio" name="ttl" value="86400" checked>1 day</label>
+            <label><input type="radio" name="ttl" value="604800">7 days</label>
+          </div>
+        </fieldset>
+        <button class="button" id="make">Create link</button>
+      </div>
+    </form>
+
+    <section id="created" hidden>
+      <h1 tabindex="-1">Your link is ready</h1>
+      <p id="summary"></p>
+
+      <fieldset>
+        <legend>How will you send it?</legend>
+        <div class="choice">
+          <label><input type="radio" name="via" value="slack" checked>In Slack</label>
+          <label><input type="radio" name="via" value="link">Another way</label>
+        </div>
+      </fieldset>
+
+      <div id="via-slack">
+        <p>Slack keeps every message, so the link and its code travel separately. Neither one opens it alone.</p>
+        <ol>
+          <li>
+            <label for="slack">Paste this in a direct message</label>
+            <textarea id="slack" rows="5" readonly autocomplete="off" spellcheck="false"></textarea>
+            <button type="button" class="button" data-copy="slack">Copy Slack message</button>
+            <a href="slack://open" target="_blank" rel="noopener">Open Slack</a>
+          </li>
+          <li>
+            <label for="code">Send this code by text, email or phone, never in Slack</label>
+            <div class="line"><input id="code" readonly autocomplete="off">
+            <button type="button" class="button" data-copy="code">Copy code</button></div>
+          </li>
+        </ol>
+      </div>
+
+      <div id="via-link" hidden>
+        <p>This link is complete, so the first person who has it can open it. Send it only where you trust everyone who can read it.</p>
+        <label for="link">One-time link</label>
+        <div class="line"><input id="link" readonly autocomplete="off">
+        <button type="button" class="button" data-copy="link">Copy link</button></div>
+      </div>
+
+      <button type="button" class="button quiet" id="again">Send something else</button>
+    </section>
+
+    <form id="sealed" hidden>
+      <h1 tabindex="-1">Someone sent you a secret</h1>
+      <p>It opens one time, on this device. Then it is deleted for good, so be ready to save it.</p>
+      <div id="ask" hidden>
+        <label for="answer">Code from the sender</label>
+        <input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <button class="button" id="open">Unlock it</button>
+    </form>
+
+    <section id="opened" hidden>
+      <h1 tabindex="-1">Unlocked. Save it now</h1>
+      <p>The server has already deleted its copy. This page holds the only one.</p>
+      <div id="note">
+        <label for="secret">Text</label>
+        <textarea id="secret" rows="4" readonly autocomplete="off" spellcheck="false"></textarea>
+        <button type="button" class="button" id="copy-secret" data-copy="secret">Copy text</button>
+      </div>
+      <div id="received">
+        <ul id="downloads" class="files" aria-label="Files you received"></ul>
+        <p>Open files only if you were expecting them from this sender.</p>
+      </div>
+    </section>
+
+    <section id="problem" hidden>
+      <h1 tabindex="-1" id="problem-title"></h1>
+      <p id="problem-text"></p>
+    </section>
+  </main>
+
+  <aside>
+    <canvas id="field" width="1024" height="1024" aria-hidden="true"></canvas>
+    <div>
+      <h2>What the server sees</h2>
+      <p id="caption"></p>
+    </div>
+  </aside>
+
+  <p id="status" role="status"></p>
+</body>
+</html>
