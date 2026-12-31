@@ -26,7 +26,7 @@ const LIMITS = {
 
 const HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'",
   'Strict-Transport-Security': 'max-age=31536000',
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -41,6 +41,7 @@ const HEADERS = {
 const file = (name, type) => ({ type, body: readFileSync(new URL(`public/${name}`, import.meta.url)) });
 const FILES = {
   '/': file('index.html', 'text/html; charset=utf-8'),
+  '/icon.svg': file('icon.svg', 'image/svg+xml'),
   '/style.css': file('style.css', 'text/css; charset=utf-8'),
   '/app.js': file('app.js', 'text/javascript; charset=utf-8'),
   '/field.js': file('field.js', 'text/javascript; charset=utf-8'),

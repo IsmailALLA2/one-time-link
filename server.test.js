@@ -297,6 +297,9 @@ test('reading a link with GET never opens it, and pages carry the security heade
   assert.equal((await app.open(id, sealed.proof)).status, 200);
   const page = await fetch(app.base);
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/);
+  const icon = await fetch(app.base + (await page.text()).match(/rel="icon" href="([^"]+)"/)[1]);
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
   assert.equal(page.headers.get('cache-control'), 'no-store');
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
 });
