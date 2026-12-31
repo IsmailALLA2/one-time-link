@@ -34,6 +34,14 @@
             <label><input type="radio" name="ttl" value="3600">1 hour</label>
             <label><input type="radio" name="ttl" value="86400" checked>1 day</label>
             <label><input type="radio" name="ttl" value="604800">7 days</label>
+            <select id="more" aria-label="More times" title="More times">
+              <option value="" hidden>⋯</option>
+              <option value="300">5 min</option>
+              <option value="1800">30 min</option>
+              <option value="14400">4 hours</option>
+              <option value="43200">12 hours</option>
+              <option value="259200">3 days</option>
+            </select>
           </div>
         </fieldset>
         <button class="button" id="make">Create link</button>
@@ -44,48 +52,18 @@
       <h1 tabindex="-1">Your link is ready</h1>
       <p id="summary"></p>
 
-      <fieldset>
-        <legend>How will you send it?</legend>
-        <div class="choice">
-          <label><input type="radio" name="via" value="slack" checked>In Slack</label>
-          <label><input type="radio" name="via" value="link">Another way</label>
-        </div>
-      </fieldset>
-
-      <div id="via-slack">
-        <p>Slack keeps every message, so the link and its code travel separately. Neither one opens it alone.</p>
-        <ol>
-          <li>
-            <label for="slack">Paste this in a direct message</label>
-            <textarea id="slack" rows="5" readonly autocomplete="off" spellcheck="false"></textarea>
-            <button type="button" class="button" data-copy="slack">Copy Slack message</button>
-            <a href="slack://open" target="_blank" rel="noopener">Open Slack</a>
-          </li>
-          <li>
-            <label for="code">Send this code by text, email or phone, never in Slack</label>
-            <div class="line"><input id="code" readonly autocomplete="off">
-            <button type="button" class="button" data-copy="code">Copy code</button></div>
-          </li>
-        </ol>
+      <div class="line">
+        <label for="link" class="unseen">One-time link</label>
+        <input id="link" readonly autocomplete="off">
+        <button type="button" class="button" data-copy="link">Copy link</button>
       </div>
-
-      <div id="via-link" hidden>
-        <p>This link is complete, so the first person who has it can open it. Send it only where you trust everyone who can read it.</p>
-        <label for="link">One-time link</label>
-        <div class="line"><input id="link" readonly autocomplete="off">
-        <button type="button" class="button" data-copy="link">Copy link</button></div>
-      </div>
-
+      <p>The first person who opens it gets the secret, so send it only to the one it is for.</p>
       <button type="button" class="button quiet" id="again">Send something else</button>
     </section>
 
     <form id="sealed" hidden>
       <h1 tabindex="-1">Someone sent you a secret</h1>
       <p>It opens one time, on this device. Then it is deleted for good, so be ready to save it.</p>
-      <div id="ask" hidden>
-        <label for="answer">Code from the sender</label>
-        <input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false">
-      </div>
       <button class="button" id="open">Unlock it</button>
     </form>
 

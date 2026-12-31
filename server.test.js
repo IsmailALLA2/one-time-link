@@ -5,23 +5,28 @@ import { request } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomInt } from 'node:crypto';
 import { createApp } from './server.js';
 import { proofOf, seal, unseal } from './public/seal.js';
 
 const MB = 1024 * 1024;
 const ANY_PROOF = 'a'.repeat(64);
 
+// Runs as if behind a proxy. Unless a test names a visitor, every request comes from a new one, so limits stay out of the way.
 async function start(t, dbPath = ':memory:') {
-  const server = createApp(dbPath).listen(0, '127.0.0.1');
+  const server = createApp(dbPath, 'secrets.test').listen(0, '127.0.0.1');
   await once(server, 'listening');
   const stop = async () => { server.closeAllConnections(); server.close(); await once(server, 'close'); };
   t.after(() => server.listening && stop());
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = (path, proof, body) => fetch(base + path, { method: 'POST', body, headers: proof ? { 'X-Proof': proof } : {} });
+  const post = (path, { body, headers, from = `10.0.0.1, 10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}` } = {}) =>
+    fetch(base + path, { method: 'POST', body, headers: { 'X-Forwarded-For': from, ...headers } });
+  const withProof = (proof) => (proof ? { 'X-Proof': proof } : {});
   return {
     base, stop, post,
-    create: ({ data, proof }, ttl = 3600) => post(`/api/secrets?ttl=${ttl}`, proof, data),
-    open: (id, proof) => post(`/api/secrets/${id}/open`, proof),
+    create: ({ data, proof }, ttl = 3600, from) =>
+      post(`/api/secrets?ttl=${ttl}`, { body: data, from, headers: withProof(proof) }),
+    open: (id, proof, from) => post(`/api/secrets/${id}/open`, { from, headers: withProof(proof) }),
   };
 }
 
@@ -39,7 +44,6 @@ test('without the full key nothing is handed out and nothing is deleted', async 
   const app = await start(t);
   const sealed = await seal('x');
   const id = await (await app.create(sealed)).text();
-  // What someone who only read the Slack message could try.
   const guess = (await seal('y')).key.slice(0, 16) + sealed.key.slice(16);
   const wrong = await app.open(id, await proofOf(guess));
   assert.equal(wrong.status, 403);
@@ -71,9 +75,9 @@ test('text and files come back exactly, and the server never sees file names', a
 
 test('unfinished uploads cannot exhaust memory, and dropping them frees the space', async (t) => {
   const app = await start(t);
-  const stalled = Array.from({ length: 7 }, () => {
+  const stalled = Array.from({ length: 7 }, (_, i) => {
     const req = request(`${app.base}/api/secrets?ttl=3600`,
-      { method: 'POST', headers: { 'Content-Length': 26 * MB, 'X-Proof': ANY_PROOF } });
+      { method: 'POST', headers: { 'Content-Length': 26 * MB, 'X-Proof': ANY_PROOF, 'X-Forwarded-For': `10.9.9.${i}` } });
     req.on('error', () => {});
     req.write('x');
     return req;
@@ -92,9 +96,9 @@ test('a full server refuses to open a secret without deleting it', async (t) => 
   const app = await start(t);
   const sealed = await seal('', [new File([new Uint8Array(25 * MB)], 'big')]);
   const id = await (await app.create(sealed)).text();
-  const stalled = Array.from({ length: 7 }, () => {
+  const stalled = Array.from({ length: 7 }, (_, i) => {
     const req = request(`${app.base}/api/secrets?ttl=3600`,
-      { method: 'POST', headers: { 'Content-Length': 26 * MB, 'X-Proof': ANY_PROOF } });
+      { method: 'POST', headers: { 'Content-Length': 26 * MB, 'X-Proof': ANY_PROOF, 'X-Forwarded-For': `10.9.9.${i}` } });
     req.on('error', () => {});
     req.write('x');
     return req;
@@ -121,6 +125,89 @@ test('expired secrets are wiped from disk', async (t) => {
   await app.stop();
   const disk = readFileSync(path);
   assert.deepEqual(ids.map((id) => disk.includes(id)), [false, false, false, true]);
+});
+
+test('creating and opening are limited per visitor, and a refused open deletes nothing', async (t) => {
+  const app = await start(t);
+  const sealed = await seal('x');
+  const id = await (await app.create(sealed)).text();
+  const count = async (send, status) => {
+    let n = 0;
+    for (let i = 0; i < 65; i++) n += (await send()).status === status;
+    return n;
+  };
+  assert.equal(await count(() => app.create(sealed, 3600, '10.4.4.4'), 201), 60);
+  assert.equal(await count(() => app.open(id, ANY_PROOF, '10.4.4.4'), 403), 60);
+  assert.equal((await app.open(id, sealed.proof, '10.4.4.4')).status, 429);
+  assert.equal((await app.open(id, sealed.proof, '10.5.5.5')).status, 200);
+});
+
+test('one visitor cannot use up all the space for uploads and downloads', async (t) => {
+  const app = await start(t);
+  const sealed = await seal('x');
+  const id = await (await app.create(sealed)).text();
+  const stalled = Array.from({ length: 8 }, () => {
+    const req = request(`${app.base}/api/secrets?ttl=3600`, { method: 'POST',
+      headers: { 'Content-Length': 26 * MB, 'X-Proof': ANY_PROOF, 'X-Forwarded-For': '10.6.6.6' } });
+    req.on('error', () => {});
+    req.write('x');
+    return req;
+  });
+  const refused = await Promise.race(stalled.map((req) => once(req, 'response')));
+  assert.equal(refused[0].statusCode, 429);
+  assert.equal((await app.open(id, sealed.proof, '10.6.6.6')).status, 429);
+  assert.equal((await app.create({ data: new Uint8Array(20 * MB), proof: ANY_PROOF })).status, 201);
+  assert.equal((await app.open(id, sealed.proof)).status, 200);
+  for (const req of stalled) req.destroy();
+});
+
+test('limits hold when tries come all at once, cannot be dodged by faking an address, and end on time', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const app = await start(t);
+  const open = (from) => app.open('a'.repeat(32), ANY_PROOF, from);
+  // The visitor changes the part they can fake; only the last address counts.
+  const tries = await Promise.all(Array.from({ length: 90 }, (_, i) => open(`10.1.1.${i}, 10.2.2.2`)));
+  assert.equal(tries.filter((res) => res.status === 404).length, 60);
+  assert.equal((await open('10.2.2.2')).headers.get('retry-after'), '600');
+  assert.equal((await open('10.3.3.3')).status, 404);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal((await open('10.2.2.2')).status, 404);
+});
+
+test('each visitor can store 100 MB a day; refused and failed uploads do not count', async (t) => {
+  const app = await start(t);
+  const from = '10.8.8.8';
+  const big = { data: new Uint8Array(24 * MB), proof: ANY_PROOF };
+  for (let i = 0; i < 6; i++) {
+    const dropped = request(`${app.base}/api/secrets?ttl=3600`, { method: 'POST',
+      headers: { 'Content-Length': 24 * MB, 'X-Proof': ANY_PROOF, 'X-Forwarded-For': from } });
+    dropped.on('error', () => {});
+    dropped.write('x');
+    await new Promise((r) => setTimeout(r, 30));
+    dropped.destroy();
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  for (let i = 0; i < 4; i++) assert.equal((await app.create(big, 3600, from)).status, 201);
+  assert.equal((await app.create(big, 3600, from)).status, 429);
+  assert.equal((await app.create(await seal('x'), 3600, from)).status, 201);
+  assert.equal((await app.create(big)).status, 201);
+});
+
+test('one IPv6 home counts as one visitor', async (t) => {
+  const app = await start(t);
+  const open = async (from) => (await app.open('a'.repeat(32), ANY_PROOF, from)).status;
+  for (let i = 0; i < 60; i++) assert.equal(await open(`2001:db8:0:7::${i}`), 404);
+  assert.equal(await open('2001:0db8::7:a:b:c:d'), 429);
+  assert.equal(await open('2001:db8:0:8::1'), 404);
+  assert.equal(await open('::1'), 404);
+});
+
+test('another website cannot act through a visitor', async (t) => {
+  const app = await start(t);
+  const { data, proof } = await seal('x');
+  const create = (site) => app.post('/api/secrets?ttl=3600', { body: data, headers: { 'X-Proof': proof, 'Sec-Fetch-Site': site } });
+  assert.equal((await create('cross-site')).status, 403);
+  assert.equal((await create('same-origin')).status, 201);
 });
 
 test('refuses requests addressed to another site name', async (t) => {

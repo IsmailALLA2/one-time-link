@@ -1,4 +1,6 @@
 /* One accent, and it carries meaning: amber while a secret is readable here, ice once it is locked, grey once it is gone. */
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #ffb547; }
+
 :root {
   --bg: #05171c;
   --surface: #0a242b;
@@ -26,7 +28,7 @@ body {
   font: 1rem/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
-main { align-self: center; justify-self: end; width: min(100%, 40rem); padding: 3rem clamp(1.25rem, 5vw, 4.5rem) 5rem; }
+main { place-self: center; width: min(100%, 40rem); padding: 3rem clamp(1.25rem, 5vw, 4.5rem); }
 
 aside {
   position: sticky;
@@ -51,7 +53,7 @@ h2 { margin: 0 0 .25rem; font-size: 1.125rem; font-weight: 600; }
 p { margin: 0 0 1.75rem; max-width: 56ch; text-wrap: pretty; color: var(--muted); }
 aside p { margin: 0; }
 label, legend { padding: 0; margin-bottom: .5rem; }
-li > label, #ask label, #note label, #via-link label { display: block; }
+#note label { display: block; }
 
 /* Fields */
 
@@ -78,15 +80,41 @@ textarea { max-height: 45vh; margin-bottom: .875rem; resize: vertical; field-siz
 .tools .button { margin: 0; }
 .dropping .composer { border-style: dashed; border-color: var(--accent); background: var(--raised); }
 
-.line { display: flex; gap: .5rem; }
+.line { display: flex; gap: .5rem; margin-bottom: 1.25rem; }
 .line input { flex: 1; min-width: 0; }
-#ask { max-width: 22rem; margin-bottom: 1.25rem; }
 
 .choice { display: inline-flex; gap: .25rem; padding: .25rem; border-radius: 12px; background: var(--raised); }
 .choice label { position: relative; margin: 0; padding: .5rem 1rem; border-radius: 9px; cursor: pointer; }
 .choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.choice label, #more { white-space: nowrap; }
 .choice label:hover { background: #1c4650; }
-.choice label:has(:checked) { background: var(--text); color: var(--bg); }
+.choice label:has(:checked), #more:has(option:checked:not([value=""])) { background: var(--text); color: var(--bg); }
+
+/* The ⋯ at the end of the times. Browsers that cannot style the open list show their own. */
+#more {
+  /* One width for every choice, so picking one never moves what is next to it. */
+  width: 5.25rem;
+  appearance: none;
+  justify-content: center;
+  padding: .5rem 0;
+  text-align: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: 1rem/1.55 Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
+  cursor: pointer;
+}
+#more:hover:not(:has(option:checked:not([value=""]))) { background: #1c4650; }
+#more option { background: var(--raised); color: var(--text); }
+@supports (appearance: base-select) {
+  #more, #more::picker(select) { appearance: base-select; }
+  #more::picker-icon, #more option::checkmark { display: none; }
+  #more::picker(select) { margin-block: .5rem; padding: .25rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--raised); }
+  #more option { padding: .5rem 1rem; border-radius: 9px; }
+  #more option:is(:hover, :focus) { background: #1c4650; outline: none; }
+  #more option:checked { background: var(--text); color: var(--bg); }
+}
 
 /* Buttons */
 
@@ -109,9 +137,8 @@ textarea { max-height: 45vh; margin-bottom: .875rem; resize: vertical; field-siz
 .button.quiet { padding: .5rem 1rem; background: var(--raised); color: var(--text); }
 .button.quiet:hover { background: #1c4650; }
 .button:disabled { opacity: .65; cursor: progress; }
-a:not(.button) { margin-left: 1rem; color: var(--text); }
 
-:is(textarea, input, button, a):focus-visible, .choice label:has(:focus-visible), #pick:focus-visible + label {
+:is(textarea, input, select, button, a):focus-visible, .choice label:has(:focus-visible), #pick:focus-visible + label {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -119,7 +146,7 @@ a:not(.button) { margin-left: 1rem; color: var(--text); }
 /* Parts */
 
 .bar { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: end; justify-content: space-between; }
-.bar > .button { padding: .9375rem 1.75rem; }
+.bar > .button { flex-grow: 1; padding: .9375rem 1.75rem; text-align: center; }
 
 .files { margin: 0 0 1rem; padding: 0; list-style: none; }
 .files:empty { display: none; }
@@ -129,12 +156,6 @@ a:not(.button) { margin-left: 1rem; color: var(--text); }
 .files .button { padding: .3125rem .875rem; font-size: .9375rem; }
 
 #note { margin-bottom: 1.75rem; }
-#created fieldset { margin-bottom: 1.5rem; }
-#created p { margin-bottom: 1.5rem; }
-ol { margin: 0 0 2rem; padding-left: 1.5rem; }
-li::marker { color: var(--accent); }
-ol li + li { margin-top: 1.5rem; }
-#via-link { margin-bottom: 2rem; }
 
 #status {
   position: fixed;
@@ -155,9 +176,48 @@ ol li + li { margin-top: 1.5rem; }
   body { grid-template-columns: minmax(0, 1fr); align-content: start; }
   main { justify-self: center; padding: 2rem 1.25rem; }
   aside { position: static; height: auto; flex-direction: row; gap: 1.25rem; padding: 1.5rem 1.25rem 6rem; }
-  aside > canvas { flex: none; width: 7.5rem; }
+  aside > canvas { flex: none; width: 15rem; }
   aside > div { flex: 0 1 28rem; width: auto; min-width: 0; }
 }
 @media (max-width: 34rem) {
-  .bar > .button { width: 100%; }
+  .choice label { padding-inline: .625rem; }
+  aside > canvas { width: 7.5rem; }
 }
+
+/* The light patch behind the chosen time slides to the next one, where the browser can anchor it. */
+@supports (left: anchor(left)) and (anchor-scope: --chosen) {
+  .choice { position: relative; anchor-scope: --chosen; }
+  .choice > * { position: relative; z-index: 1; }
+  .choice::before {
+    content: "";
+    position: absolute;
+    position-anchor: --chosen;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: 9px;
+    background: var(--text);
+  }
+  .choice label:has(:checked), #more:has(option:checked:not([value=""])) { anchor-name: --chosen; background: transparent; }
+}
+
+main { view-transition-name: main; }
+
+/* Movement, only for people who have not asked for less of it */
+@media (prefers-reduced-motion: no-preference) {
+  body { transition: --accent .8s; }
+  main, aside > * { animation: arrive .7s cubic-bezier(.2, .8, .2, 1) backwards; }
+  aside > div { animation-delay: .12s; }
+  #status:not(:empty) { animation: arrive .35s cubic-bezier(.2, .8, .2, 1); }
+  .button, .choice label, #more, #more option, .composer, textarea, input { transition: background .25s, color .25s, border-color .25s, box-shadow .25s, transform .25s cubic-bezier(.2, .8, .2, 1); }
+  .choice::before { transition: inset .35s cubic-bezier(.3, 1.2, .4, 1); }
+  .button:hover:not(:disabled) { transform: translateY(-2px); }
+  .button:active:not(:disabled) { transform: scale(.96); }
+  .button:disabled { animation: working .8s ease-in-out infinite alternate; }
+  .dropping .composer { transform: scale(1.015); }
+  #more::picker(select) { opacity: 0; translate: 0 .5rem; transition: opacity .2s, translate .2s, display .2s allow-discrete, overlay .2s allow-discrete; }
+  #more:open::picker(select) { opacity: 1; translate: 0; }
+  @starting-style { #more:open::picker(select) { opacity: 0; translate: 0 .5rem; } }
+  ::view-transition-group(*) { animation-duration: .4s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .4s; }
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(.75rem); } }
+@keyframes working { to { opacity: .4; } }

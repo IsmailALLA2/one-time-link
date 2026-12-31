@@ -1,10 +1,10 @@
 import { drawField } from '/field.js';
 import { proofOf, seal, unseal } from '/seal.js';
 
-const CODE_LENGTH = 16;
 const MAX_TEXT = 10_000;
 const MAX_FILES_BYTES = 25 * 1024 * 1024;
 const $ = (id) => document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 const say = (message) => { $('status').textContent = message; };
 
 const CAPTIONS = {
@@ -17,13 +17,23 @@ const CAPTIONS = {
 
 const noise = () => crypto.getRandomValues(new Uint8Array(1024));
 
-function show(id, state, bytes = noise()) {
-  for (const view of document.querySelectorAll('main > form, main > section')) view.hidden = view.id !== id;
-  document.body.dataset.state = state;
-  $('caption').textContent = CAPTIONS[id];
-  drawField(bytes, id === 'opened' ? 'gone' : state);
-  say('');
-  $(id).querySelector('h1')?.focus();
+let shown = false;
+
+// change: what else happens in the same moment, so the old screen fades out untouched.
+function show(id, state, { bytes = noise(), change, focus = $(id).querySelector('h1') } = {}) {
+  const swap = () => {
+    change?.();
+    for (const view of document.querySelectorAll('main > form, main > section')) view.hidden = view.id !== id;
+    document.body.dataset.state = state;
+    $('caption').textContent = CAPTIONS[id];
+    drawField(bytes, id === 'opened' ? 'gone' : state);
+    say('');
+    focus.focus();
+  };
+  // The first screen appears at once; later ones cross-fade in browsers that can.
+  if (shown && document.startViewTransition && !still.matches) document.startViewTransition(swap).ready.catch(() => {});
+  else swap();
+  shown = true;
 }
 
 function problem(title, text) {
@@ -41,6 +51,13 @@ async function busy(button, label, work) {
   try { await work(); } catch { say('Could not reach the server. Check your connection and try again.'); }
   button.disabled = false;
   button.textContent = idle;
+}
+
+function limited(res) {
+  const minutes = Math.ceil(res.headers.get('Retry-After') / 60);
+  const hours = Math.ceil(minutes / 60);
+  const wait = minutes === 1 ? '1 minute' : minutes <= 60 ? `${minutes} minutes` : `${hours} hours`;
+  say(`Your network has reached its limit. Nothing was lost. Try again in ${wait}.`);
 }
 
 function size(bytes) {
@@ -77,23 +94,42 @@ async function preview() {
 $('text').addEventListener('input', preview);
 const total = (list) => list.reduce((sum, file) => sum + file.size, 0);
 
-function drawFiles() {
-  $('files').replaceChildren(...files.map((file) => {
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'button quiet';
-    remove.textContent = 'Remove';
-    remove.setAttribute('aria-label', `Remove ${file.name}`);
-    remove.addEventListener('click', () => {
-      files = files.filter((other) => other !== file);
-      drawFiles();
-      $('pick').focus();
-    });
-    return fileRow(file, remove);
-  }));
+// Rows open and close smoothly, so the button below never jumps.
+function slide(row, opening) {
+  const open = { height: `${row.offsetHeight}px`, opacity: 1 };
+  const shut = { height: 0, opacity: 0, paddingBlock: 0 };
+  row.style.overflow = 'hidden';
+  return row.animate(opening ? [shut, open] : [open, shut], { duration: still.matches ? 0 : 260, easing: 'cubic-bezier(.2, .8, .2, 1)' }).finished;
+}
+
+function drawRoom() {
   $('room').textContent = files.length
     ? `${size(total(files))} of 25 MB used`
     : 'or drop them anywhere, up to 25 MB';
+}
+
+function clearMessage() {
+  $('text').value = '';
+  files = [];
+  $('files').replaceChildren();
+  drawRoom();
+}
+
+function addRow(file) {
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'button quiet';
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', `Remove ${file.name}`);
+  const row = fileRow(file, remove);
+  remove.addEventListener('click', () => {
+    files = files.filter((other) => other !== file);
+    drawRoom();
+    $('pick').focus();
+    slide(row, false).then(() => row.remove());
+  });
+  $('files').append(row);
+  slide(row, true);
 }
 
 function addFiles(list) {
@@ -101,7 +137,8 @@ function addFiles(list) {
   if (total(next) > MAX_FILES_BYTES) return say('Those files go over 25 MB in total, so they were not added.');
   say('');
   files = next;
-  drawFiles();
+  for (const file of list) addRow(file);
+  drawRoom();
   preview();
 }
 
@@ -131,6 +168,11 @@ addEventListener('drop', (event) => {
   addFiles(event.dataTransfer.files);
 });
 
+// Three times are buttons, the rest sit behind the ⋯. Choosing in one clears the other.
+const timeButtons = document.querySelectorAll('[name=ttl]');
+for (const radio of timeButtons) radio.addEventListener('change', () => { $('more').value = ''; });
+$('more').addEventListener('change', () => { for (const radio of timeButtons) radio.checked = false; });
+
 $('create').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!$('text').value && !files.length) {
@@ -142,8 +184,9 @@ $('create').addEventListener('submit', async (event) => {
     say(`The text is ${extra.toLocaleString('en')} characters over the limit of 10,000. Shorten it or send it as a file.`);
     return $('text').focus();
   }
-  const ttl = document.querySelector('[name=ttl]:checked');
-  const deadline = ttl.parentElement.textContent.trim();
+  const button = document.querySelector('[name=ttl]:checked');
+  const ttl = button ?? $('more');
+  const deadline = (button?.parentElement ?? $('more').selectedOptions[0]).textContent.trim().replace(/min$/, 'minutes');
   // Locked while sending: anything changed now would look sent but not be in the link.
   $('create').inert = true;
   await busy($('make'), 'Encrypting and sending', async () => {
@@ -155,38 +198,24 @@ $('create').addEventListener('submit', async (event) => {
     }
     const { data, key, proof } = sealed;
     const res = await fetch(`/api/secrets?ttl=${ttl.value}`, { method: 'POST', headers: { 'X-Proof': proof }, body: data });
+    if (res.status === 429) return limited(res);
     if (!res.ok) return say('The server did not accept this. Nothing was saved. Try again later.');
     const id = await res.text();
     // The id goes last: it is plain hex, so chat apps never trim a trailing symbol off the link.
     $('link').value = `${location.origin}/#${key}.${id}`;
-    // Slack gets the link minus 96 random bits of the key; without the code there is nothing to guess from.
-    $('code').value = key.slice(0, CODE_LENGTH);
-    $('slack').value = 'I sent you a secret. To open it you need a code, which I will send you outside Slack.\n' +
-      `${location.origin}/#${key.slice(CODE_LENGTH)}.${id}\n` +
-      `It opens once, and it is deleted after ${deadline} if nobody opens it.`;
     $('summary').textContent = `It opens once. If nobody opens it, it is deleted after ${deadline}.`;
-    $('text').value = '';
-    files = [];
-    drawFiles();
-    unsaved.add('link');
-    show('created', 'locked', data);
+    show('created', 'locked', { bytes: data, change: clearMessage });
   });
   $('create').inert = false;
   if (!$('create').hidden) $('make').focus();
 });
 
-for (const radio of document.querySelectorAll('[name=via]')) {
-  radio.addEventListener('change', () => {
-    $('via-slack').hidden = radio.value !== 'slack';
-    $('via-link').hidden = radio.value !== 'link';
-  });
-}
-
 $('again').addEventListener('click', () => {
-  for (const id of ['link', 'slack', 'code']) $(id).value = '';
   unsaved.delete('link');
-  show('create', 'open');
-  $('text').focus();
+  show('create', 'open', {
+    change: () => { $('link').value = ''; },
+    focus: $('text'),
+  });
 });
 
 // Receiving
@@ -209,23 +238,12 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 
 const fragment = location.hash.slice(1);
 // Checked before contacting the server, so a cut-off link never destroys the secret.
-// 43 characters is a whole key; 27 is a Slack link, whose other 16 are the code.
-const link = fragment.match(/^([\w-]{43}|[\w-]{27})\.([0-9a-f]{32})$/);
-const needsCode = link?.[1].length === 27;
+const link = fragment.match(/^([\w-]{43})\.([0-9a-f]{32})$/);
 
 async function open() {
   const [, key, id] = link;
-  const code = needsCode ? $('answer').value.trim() : '';
-  if (needsCode && !/^[\w-]{16}$/.test(code)) {
-    say('The code has 16 characters. Check that you copied all of it.');
-    return $('answer').focus();
-  }
-  const proof = await proofOf(code + key);
-  const res = await fetch(`/api/secrets/${id}/open`, { method: 'POST', headers: { 'X-Proof': proof } });
-  if (res.status === 403 && needsCode) {
-    say('That code does not match. Nothing was opened or deleted, so check it and try again.');
-    return $('answer').focus();
-  }
+  const res = await fetch(`/api/secrets/${id}/open`, { method: 'POST', headers: { 'X-Proof': await proofOf(key) } });
+  if (res.status === 429) return limited(res);
   if (res.status === 403) {
     return problem('This link is damaged', 'Some of its characters changed on the way. Nothing was opened or deleted, so copy the link again from the message.');
   }
@@ -238,12 +256,11 @@ async function open() {
 
   let secret;
   try {
-    secret = await unseal(new Uint8Array(await res.arrayBuffer()), code + key);
+    secret = await unseal(new Uint8Array(await res.arrayBuffer()), key);
   } catch {
     return problem('It did not arrive intact', 'The download was cut off or changed, and the server has already deleted its copy. Ask the sender for a new link.');
   }
 
-  $('answer').value = '';
   $('note').hidden = !secret.text;
   $('secret').value = secret.text;
   if (secret.text) unsaved.add($('copy-secret'));
@@ -273,7 +290,6 @@ addEventListener('hashchange', () => location.reload());
 if (!globalThis.crypto?.subtle) {
   problem('This page needs HTTPS', 'Open it with an address that starts with https://');
 } else if (link) {
-  $('ask').hidden = !needsCode;
   show('sealed', 'locked');
 } else if (fragment) {
   problem('This link is incomplete', 'Copy the whole link from the message and open it again. Nothing has been opened or deleted.');
